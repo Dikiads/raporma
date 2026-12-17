@@ -1,4 +1,4 @@
-const CACHE_NAME = 'erapor-ma-pwa-v3';
+const CACHE_NAME = 'erapor-ma-pwa-v4';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
