@@ -1911,12 +1911,19 @@
       `;
     }
 
-    function buildCapaianRowsChunked(siswa) {
+function estimateCapaianRowHeight(entry) {
+  if (entry.type === 'group') return 22;
+  if (entry.type === 'parent') return 21;
+  const textLen = Number(entry.textLen || 0);
+  const extraLines = Math.max(0, Math.floor(textLen / 58));
+  return 22 + (extraLines * 11.5);
+}
+
+function buildCapaianRowsChunked(siswa) {
   const mapelList = getMapelForKelas(siswa.Kelas);
   const groups = [...new Set(mapelList.map(m => m.Kelompok || 'Kelompok Mata Pelajaran Umum'))];
   const cellPad = '2.5px 5px';
 
-  // Bangun daftar item terstruktur (header kelompok, induk mapel, dan mapel + nilai + capaian)
   const entries = [];
   let totalNilai = 0;
 
@@ -1926,6 +1933,7 @@
 
     entries.push({
       type: 'group',
+      textLen: 0,
       html: `<tr><td colspan="4" style="border:1px solid #000;padding:3px 6px;font-weight:700;background:#f8fafc;">${escapeHtml(klp)}</td></tr>`
     });
 
@@ -1940,6 +1948,7 @@
         childCounters[induk] = 0;
         entries.push({
           type: 'parent',
+          textLen: 0,
           html: `
             <tr>
               <td style="border:1px solid #000;padding:${cellPad};text-align:center;">${nomorUtama++}</td>
@@ -1969,24 +1978,44 @@
         noCell = `${nomorUtama++}`;
       }
 
+      const capText = String(nObj.Capaian_Kompetensi || '');
+
       entries.push({
         type: 'item',
+        textLen: capText.length,
         html: `
           <tr>
             <td style="border:1px solid #000;padding:${cellPad};text-align:center;">${noCell}</td>
             <td style="border:1px solid #000;padding:${cellPad};${padLeft}">${labelMapel}</td>
             <td style="border:1px solid #000;padding:${cellPad};text-align:center;font-weight:600;width:56px;">${numVal !== null ? numVal : ''}</td>
-            <td style="border:1px solid #000;padding:${cellPad};font-size:9px;line-height:1.2;">${escapeHtml(nObj.Capaian_Kompetensi || '')}</td>
+            <td style="border:1px solid #000;padding:${cellPad};font-size:9px;line-height:1.2;">${escapeHtml(capText)}</td>
           </tr>
         `
       });
     });
   });
 
-  // Bagi menjadi 2 lembar secara seimbang (hindari memotong tepat di baris header kelompok jika memungkinkan)
-  let splitIdx = Math.ceil(entries.length / 2);
-  if (splitIdx > 0 && splitIdx < entries.length && entries[splitIdx - 1].type === 'group') {
-    splitIdx = Math.max(1, splitIdx - 1);
+  // Kapasitas tinggi tabel pada Lembar 1 (memuat kop madrasah, header siswa, judul, dan footer)
+  const maxPage1TableHeight = 535;
+  let accHeight = 0;
+  let splitIdx = 0;
+
+  for (let i = 0; i < entries.length; i++) {
+    const h = estimateCapaianRowHeight(entries[i]);
+    if (accHeight + h > maxPage1TableHeight && splitIdx > 0) {
+      break;
+    }
+    accHeight += h;
+    splitIdx = i + 1;
+  }
+
+  // Cegah header kelompok atau induk mapel berada sendirian di baris paling bawah Lembar 1
+  while (
+    splitIdx > 1 &&
+    splitIdx < entries.length &&
+    (entries[splitIdx - 1].type === 'group' || entries[splitIdx - 1].type === 'parent')
+  ) {
+    splitIdx--;
   }
 
   const page1Html = entries.slice(0, splitIdx).map(e => e.html).join('');
@@ -2034,8 +2063,9 @@ function buildDokumen4Capaian(siswa, p, sizeClass) {
   const lembar2 = `
     <div class="rapor-sheet ${sizeClass}">
       <div>
+        ${buildKopMadrasah(p)}
         ${buildHeaderSingkatSiswa(siswa, p)}
-        <div style="text-align:center;font-weight:800;font-size:12px;margin:4px 0 6px 0;">CAPAIAN HASIL BELAJAR (LANJUTAN)</div>
+        <div style="text-align:center;font-weight:800;font-size:12px;margin:6px 0;">CAPAIAN HASIL BELAJAR (LANJUTAN)</div>
         <table style="width:100%;border-collapse:collapse;font-size:9.5px;">
           ${tableHead}
           <tbody>${page2Html}</tbody>
@@ -2047,7 +2077,8 @@ function buildDokumen4Capaian(siswa, p, sizeClass) {
 
   return lembar1 + lembar2;
 }
-    function buildDokumen5EkskulAbsen(siswa, p, sizeClass) {
+
+function buildDokumen5EkskulAbsen(siswa, p, sizeClass) {
       const wali = APP_DATA.users.find(u => u.Role === 'Wali Kelas' && String(u.Kelas_Binaan) === String(siswa.Kelas)) || {};
       const ab = APP_DATA.absensi.find(a => String(a.NIS) === String(siswa.NIS)) || { Sakit: 0, Izin: 0, Alpha: 0, Catatan_Wali: '', Tanggapan_Ortu: '' };
       const ekskuls = APP_DATA.ekskul.filter(e => String(e.NIS) === String(siswa.NIS));
