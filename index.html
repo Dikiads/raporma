@@ -1911,30 +1911,142 @@
       `;
     }
 
-    function buildDokumen4Capaian(siswa, p, sizeClass) {
-      return `
-        <div class="rapor-sheet ${sizeClass}">
-          <div>
-            ${buildKopMadrasah(p)}
-            ${buildHeaderSingkatSiswa(siswa, p)}
-            <div style="text-align:center;font-weight:800;font-size:12px;margin:6px 0;">CAPAIAN HASIL BELAJAR</div>
-            <table style="width:100%;border-collapse:collapse;font-size:9.5px;">
-              <thead>
-                <tr style="font-weight:700;text-align:center;background:#f1f5f9;">
-                  <th style="border:1px solid #000;padding:3px;width:30px;"></th>
-                  <th style="border:1px solid #000;padding:3px;width:185px;">Mata Pelajaran</th>
-                  <th style="border:1px solid #000;padding:3px;width:56px;">Nilai Akhir</th>
-                  <th style="border:1px solid #000;padding:3px;">Capaian Kompetensi</th>
-                </tr>
-              </thead>
-              <tbody>${buildMapelRows(siswa, true)}</tbody>
-            </table>
-          </div>
-          ${buildFooterRapor(siswa, 'Halaman 1')}
-        </div>
-      `;
-    }
+    function buildCapaianRowsChunked(siswa) {
+  const mapelList = getMapelForKelas(siswa.Kelas);
+  const groups = [...new Set(mapelList.map(m => m.Kelompok || 'Kelompok Mata Pelajaran Umum'))];
+  const cellPad = '2.5px 5px';
 
+  // Bangun daftar item terstruktur (header kelompok, induk mapel, dan mapel + nilai + capaian)
+  const entries = [];
+  let totalNilai = 0;
+
+  groups.forEach(klp => {
+    const items = mapelList.filter(m => (m.Kelompok || 'Kelompok Mata Pelajaran Umum') === klp);
+    if (!items.length) return;
+
+    entries.push({
+      type: 'group',
+      html: `<tr><td colspan="4" style="border:1px solid #000;padding:3px 6px;font-weight:700;background:#f8fafc;">${escapeHtml(klp)}</td></tr>`
+    });
+
+    const renderedParents = new Set();
+    const childCounters = {};
+    let nomorUtama = 1;
+
+    items.forEach(m => {
+      const induk = String(m.Induk_Mapel || '').trim();
+      if (induk && !renderedParents.has(induk)) {
+        renderedParents.add(induk);
+        childCounters[induk] = 0;
+        entries.push({
+          type: 'parent',
+          html: `
+            <tr>
+              <td style="border:1px solid #000;padding:${cellPad};text-align:center;">${nomorUtama++}</td>
+              <td style="border:1px solid #000;padding:${cellPad};font-weight:600;">${escapeHtml(induk)}</td>
+              <td style="border:1px solid #000;padding:${cellPad};"></td>
+              <td style="border:1px solid #000;padding:${cellPad};"></td>
+            </tr>
+          `
+        });
+      }
+
+      const nObj = APP_DATA.nilai.find(item => String(item.NIS) === String(siswa.NIS) && String(item.Kode_Mapel) === String(m.Kode_Mapel)) || {};
+      const rawVal = nObj.Nilai_Akhir;
+      const numVal = rawVal !== '' && rawVal !== undefined && !isNaN(Number(rawVal)) ? Number(rawVal) : null;
+      if (numVal !== null) totalNilai += numVal;
+
+      let noCell = '';
+      let labelMapel = escapeHtml(m.Nama_Mapel);
+      let padLeft = '';
+
+      if (induk) {
+        const huruf = String.fromCharCode(65 + (childCounters[induk] || 0));
+        childCounters[induk] = (childCounters[induk] || 0) + 1;
+        labelMapel = `${huruf}. ${escapeHtml(m.Nama_Mapel)}`;
+        padLeft = 'padding-left:14px;';
+      } else {
+        noCell = `${nomorUtama++}`;
+      }
+
+      entries.push({
+        type: 'item',
+        html: `
+          <tr>
+            <td style="border:1px solid #000;padding:${cellPad};text-align:center;">${noCell}</td>
+            <td style="border:1px solid #000;padding:${cellPad};${padLeft}">${labelMapel}</td>
+            <td style="border:1px solid #000;padding:${cellPad};text-align:center;font-weight:600;width:56px;">${numVal !== null ? numVal : ''}</td>
+            <td style="border:1px solid #000;padding:${cellPad};font-size:9px;line-height:1.2;">${escapeHtml(nObj.Capaian_Kompetensi || '')}</td>
+          </tr>
+        `
+      });
+    });
+  });
+
+  // Bagi menjadi 2 lembar secara seimbang (hindari memotong tepat di baris header kelompok jika memungkinkan)
+  let splitIdx = Math.ceil(entries.length / 2);
+  if (splitIdx > 0 && splitIdx < entries.length && entries[splitIdx - 1].type === 'group') {
+    splitIdx = Math.max(1, splitIdx - 1);
+  }
+
+  const page1Html = entries.slice(0, splitIdx).map(e => e.html).join('');
+  const page2Rows = entries.slice(splitIdx).map(e => e.html).join('');
+  const page2Html = page2Rows + `
+    <tr>
+      <td colspan="2" style="border:1px solid #000;padding:3px 6px;font-weight:700;">Jumlah</td>
+      <td style="border:1px solid #000;padding:3px 6px;text-align:center;font-weight:700;">${totalNilai}</td>
+      <td style="border:1px solid #000;padding:3px 6px;"></td>
+    </tr>
+  `;
+
+  return { page1Html, page2Html };
+}
+
+function buildDokumen4Capaian(siswa, p, sizeClass) {
+  const { page1Html, page2Html } = buildCapaianRowsChunked(siswa);
+
+  const tableHead = `
+    <thead>
+      <tr style="font-weight:700;text-align:center;background:#f1f5f9;">
+        <th style="border:1px solid #000;padding:3px;width:30px;"></th>
+        <th style="border:1px solid #000;padding:3px;width:185px;">Mata Pelajaran</th>
+        <th style="border:1px solid #000;padding:3px;width:56px;">Nilai Akhir</th>
+        <th style="border:1px solid #000;padding:3px;">Capaian Kompetensi</th>
+      </tr>
+    </thead>
+  `;
+
+  const lembar1 = `
+    <div class="rapor-sheet ${sizeClass}">
+      <div>
+        ${buildKopMadrasah(p)}
+        ${buildHeaderSingkatSiswa(siswa, p)}
+        <div style="text-align:center;font-weight:800;font-size:12px;margin:6px 0;">CAPAIAN HASIL BELAJAR (CAPAIAN KOMPETENSI)</div>
+        <table style="width:100%;border-collapse:collapse;font-size:9.5px;">
+          ${tableHead}
+          <tbody>${page1Html}</tbody>
+        </table>
+      </div>
+      ${buildFooterRapor(siswa, 'Halaman 1 (Capaian 1/2)')}
+    </div>
+  `;
+
+  const lembar2 = `
+    <div class="rapor-sheet ${sizeClass}">
+      <div>
+        ${buildHeaderSingkatSiswa(siswa, p)}
+        <div style="text-align:center;font-weight:800;font-size:12px;margin:4px 0 6px 0;">CAPAIAN HASIL BELAJAR (LANJUTAN)</div>
+        <table style="width:100%;border-collapse:collapse;font-size:9.5px;">
+          ${tableHead}
+          <tbody>${page2Html}</tbody>
+        </table>
+      </div>
+      ${buildFooterRapor(siswa, 'Halaman 2 (Capaian 2/2)')}
+    </div>
+  `;
+
+  return lembar1 + lembar2;
+}
     function buildDokumen5EkskulAbsen(siswa, p, sizeClass) {
       const wali = APP_DATA.users.find(u => u.Role === 'Wali Kelas' && String(u.Kelas_Binaan) === String(siswa.Kelas)) || {};
       const ab = APP_DATA.absensi.find(a => String(a.NIS) === String(siswa.NIS)) || { Sakit: 0, Izin: 0, Alpha: 0, Catatan_Wali: '', Tanggapan_Ortu: '' };
