@@ -1911,15 +1911,17 @@
       `;
     }
 
-function estimateCapaianRowHeight(entry) {
-  if (entry.type === 'group') return 22;
-  if (entry.type === 'parent') return 21;
+function estimateCapaianRowHeight(entry, isF4) {
+  if (entry.type === 'group') return 20;
+  if (entry.type === 'parent') return 19;
   const textLen = Number(entry.textLen || 0);
-  const extraLines = Math.max(0, Math.floor(textLen / 58));
-  return 22 + (extraLines * 11.5);
+  const lines = Math.max(1, Math.ceil(textLen / 88));
+  const rowBase = isF4 ? 14 : 13.5;
+  const lineStep = isF4 ? 11.5 : 11;
+  return rowBase + ((lines - 1) * lineStep);
 }
 
-function buildCapaianRowsChunked(siswa) {
+function buildCapaianRowsChunked(siswa, sizeClass) {
   const mapelList = getMapelForKelas(siswa.Kelas);
   const groups = [...new Set(mapelList.map(m => m.Kelompok || 'Kelompok Mata Pelajaran Umum'))];
   const cellPad = '2.5px 5px';
@@ -1960,7 +1962,9 @@ function buildCapaianRowsChunked(siswa) {
         });
       }
 
-      const nObj = APP_DATA.nilai.find(item => String(item.NIS) === String(siswa.NIS) && String(item.Kode_Mapel) === String(m.Kode_Mapel)) || {};
+      const nObj = APP_DATA.nilai.find(
+        item => String(item.NIS) === String(siswa.NIS) && String(item.Kode_Mapel) === String(m.Kode_Mapel)
+      ) || {};
       const rawVal = nObj.Nilai_Akhir;
       const numVal = rawVal !== '' && rawVal !== undefined && !isNaN(Number(rawVal)) ? Number(rawVal) : null;
       if (numVal !== null) totalNilai += numVal;
@@ -1995,13 +1999,14 @@ function buildCapaianRowsChunked(siswa) {
     });
   });
 
-  // Kapasitas tinggi tabel pada Lembar 1 (memuat kop madrasah, header siswa, judul, dan footer)
-  const maxPage1TableHeight = 535;
+  // A4: ~740 | F4: ~830
+  const isF4 = String(sizeClass || '').toLowerCase().includes('f4');
+  const maxPage1TableHeight = isF4 ? 830 : 740;
   let accHeight = 0;
   let splitIdx = 0;
 
   for (let i = 0; i < entries.length; i++) {
-    const h = estimateCapaianRowHeight(entries[i]);
+    const h = estimateCapaianRowHeight(entries[i], isF4);
     if (accHeight + h > maxPage1TableHeight && splitIdx > 0) {
       break;
     }
@@ -2009,7 +2014,7 @@ function buildCapaianRowsChunked(siswa) {
     splitIdx = i + 1;
   }
 
-  // Cegah header kelompok atau induk mapel berada sendirian di baris paling bawah Lembar 1
+  // Hindari header kelompok atau induk mapel menggantung di baris terakhir Lembar 1
   while (
     splitIdx > 1 &&
     splitIdx < entries.length &&
@@ -2032,7 +2037,7 @@ function buildCapaianRowsChunked(siswa) {
 }
 
 function buildDokumen4Capaian(siswa, p, sizeClass) {
-  const { page1Html, page2Html } = buildCapaianRowsChunked(siswa);
+  const { page1Html, page2Html } = buildCapaianRowsChunked(siswa, sizeClass);
 
   const tableHead = `
     <thead>
